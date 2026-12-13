@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>編譯器玩具 — KavScript</title>
+<style>
+:root{--bg:#14101d;--card:#1f1930;--line:#372d52;--txt:#efeaff;--mut:#b3a6d6;--acc:#c792ea;--acc2:#82aaff;--good:#7ee787;--bad:#ff7b72}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;line-height:1.55}
+header{padding:20px 16px 6px;max-width:1100px;margin:auto}h1{margin:0;font-size:1.65rem}h2{font-size:1.15rem;margin:0 0 10px}h3{font-size:1rem;margin:14px 0 6px}
+.sub{color:var(--mut)}main{max-width:1100px;margin:auto;padding:12px 16px 30px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.grid{display:grid;gap:14px}@media(min-width:860px){.grid{grid-template-columns:1fr 1fr}}
+textarea{width:100%;min-height:320px;background:#0d0a16;color:#e6d9ff;border:1px solid var(--line);border-radius:10px;padding:12px;font:14px/1.55 ui-monospace,Menlo,Consolas,monospace;tab-size:2}
+button{font:inherit;background:#2a2145;color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:8px 13px;cursor:pointer;min-height:40px}
+button:hover{border-color:var(--acc)}button.primary{background:var(--acc);color:#1d0b33;font-weight:700;border-color:var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+pre{background:#0d0a16;border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;max-height:420px;white-space:pre-wrap;word-break:break-word;font:13px/1.55 ui-monospace,monospace;margin:0}
+#output{color:var(--good);font-size:14px;min-height:80px}
+.pipe{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:700}
+.pipe span{background:#2a2145;border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+.pipe i{color:var(--acc);font-style:normal}
+table{width:100%;border-collapse:collapse;font-size:.88rem}th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left}th{color:var(--mut)}
+.scroll{overflow:auto;max-height:420px}
+.tok-kw{color:var(--acc);font-weight:700}.tok-num{color:#ffcb6b}.tok-str{color:var(--good)}.tok-id{color:var(--acc2)}
+code{font-family:ui-monospace,monospace;background:#2a2145;padding:1px 5px;border-radius:5px}
+.err{color:var(--bad);font-weight:700}.okmsg{color:var(--good)}
+footer{max-width:1100px;margin:auto;padding:0 16px 34px;color:var(--mut);font-size:.86rem}
+</style>
+</head>
+<body>
+<header>
+<h1>🔤 編譯器玩具：KavScript</h1>
+<p class="sub">自創小語言 KavScript 的完整管線：詞法分析 → 語法分析（遞迴下降）→ AST → 直譯執行，並同時產生等價 JavaScript 供對照。</p>
+<div class="pipe"><span>原始碼</span><i>→</i><span>Lexer 詞法</span><i>→</i><span>Parser 語法</span><i>→</i><span>AST</span><i>→</i><span>直譯器執行</span><i>＋</i><span>產生 JS</span></div>
+</header>
+<main>
+<section class="card">
+<h2>📝 KavScript 程式</h2>
+<div class="row" id="examples"></div>
+<textarea id="src" spellcheck="false" aria-label="KavScript 原始碼"></textarea>
+<div class="row">
+<button class="primary" id="btnRun">▶️ 編譯並執行</button>
+<button id="btnCompile">🔍 只看編譯管線</button>
+</div>
+<div id="status" role="status"></div>
+<h3>📤 輸出</h3>
+<pre id="output">(尚未執行)</pre>
+</section>
+
+<div class="grid">
+<section class="card">
+<h2>🧩 Tokens（詞法分析結果）</h2>
+<div class="scroll"><table><thead><tr><th>#</th><th>類型</th><th>值</th><th>位置</th></tr></thead><tbody id="tokens"></tbody></table></div>
+</section>
+<section class="card">
+<h2>🌳 AST（抽象語法樹）</h2>
+<pre id="ast">(尚未編譯)</pre>
+</section>
+</div>
+
+<section class="card">
+<h2>🟨 產生的 JavaScript（對照用）</h2>
+<p>下方 JS 由 AST 產生、僅供對照閱讀；實際執行的是本站的樹狀直譯器，不會 eval 這段 JS。</p>
+<pre id="jsOut">(尚未編譯)</pre>
+</section>
+
+<section class="card">
+<h2>📚 KavScript 語言手冊</h2>
+<table>
+<tr><th>功能</th><th>語法</th></tr>
+<tr><td>變數</td><td><code>let x = 5;</code>、<code>x = x + 1;</code>、<code>x += 2;</code></td></tr>
+<tr><td>輸出</td><td><code>print x;</code>（每句以分號結尾）</td></tr>
+<tr><td>條件</td><td><code>if (x &gt; 0) { ... } else { ... }</code></td></tr>
+<tr><td>迴圈</td><td><code>while (x &lt; 10) { x += 1; }</code></td></tr>
+<tr><td>函式</td><td><code>fn add(a, b) { return a + b; }</code>，支援遞迴與閉包</td></tr>
+<tr><td>陣列</td><td><code>let a = [1, 2, 3];</code>、<code>a[0]</code>、<code>len(a)</code>、<code>push(a, 4);</code></td></tr>
+<tr><td>字串</td><td><code>"hello"</code>，<code>+</code> 可串接；支援 <code>\n</code> 等跳脫</td></tr>
+<tr><td>運算子</td><td><code>+ - * / %</code>、<code>== != &lt; &lt;= &gt; &gt;=</code>、<code>&amp;&amp; || !</code>（或 <code>and or not</code>）</td></tr>
+<tr><td>註解</td><td><code>// 單行註解</code></td></tr>
+</table>
+<p>運算子優先序（高→低）：括號／呼叫／索引 ＞ 一元 <code>- !</code> ＞ <code>* / %</code> ＞ <code>+ -</code> ＞ 比較 ＞ <code>== !=</code> ＞ <code>&amp;&amp;</code> ＞ <code>||</code>。</p>
+<h3>⚠️ 簡化與限制（誠實說明）</h3>
+<ul>
+<li>教學用自創語言：無型別系統、類別、物件、模組、例外處理與標準函式庫（僅 <code>len</code>／<code>push</code>／<code>abs</code>／<code>floor</code> 四個內建函式）。</li>
+<li>數字為 JavaScript 雙精度浮點數；除以零會報執行期錯誤（而非 Infinity）。</li>
+<li>無最佳化階段（常數摺疊、死碼消除等），產生的 JS 未做變數改名，請勿直接貼上執行含同名變數的程式。</li>
+<li>直譯器有步數與遞迴深度上限，避免無窮迴圈凍結頁面。</li>
+</ul>
+</section>
+</main>
+<footer>免責聲明：本網站為非營利教育用途，KavScript 為自創教學語言、非任何正式程式語言；編譯管線為簡化模型，結果僅供學習參考。</footer>
+
+<script>
+"use strict";
+class KavError extends Error{
+  constructor(msg,line,col){super(msg);this.line=line||1;this.col=col||1;}
+  format(){return "第 "+this.line+" 行第 "+this.col+" 欄："+this.message;}
+}
+const KEYWORDS=new Set(["let","if","else","while","fn","return","print","true","false","and","or","not"]);
+
+/* ===== Lexer ===== */
+function tokenize(src){
+  const tokens=[];let i=0,line=1,col=1;
+  const adv=()=>{const ch=src[i++];if(ch==="\n"){line++;col=1;}else col++;return ch;};
+  while(i<src.length){
+    const ch=src[i];
+    if(ch===" "||ch==="\t"||ch==="\r"||ch==="\n"){adv();continue;}
+    if(ch==="/"&&src[i+1]==="/"){while(i<src.length&&src[i]!=="\n")adv();continue;}
+    const startLine=line,startCol=col;
+    if(/[0-9]/.test(ch)){
+      let s="";
+      while(i<src.length&&/[0-9.]/.test(src[i]))s+=adv();
+      if((s.match(/\./g)||[]).length>1)throw new KavError("數字格式不合法："+s,startLine,startCol);
+      tokens.push({type:"NUMBER",value:parseFloat(s),line:startLine,col:startCol});
+      continue;
+    }
+    if(ch==='"'){
+      adv();let s="",closed=false;
+      while(i<src.length){
+        const c=adv();
+        if(c==='"'){closed=true;break;}
+        if(c==="\\"){
+          const e=adv();
+          s+={n:"\n",t:"\t",'"':'"', "\\":"\\"}[e]??e;
+        }else s+=c;
+      }
+      if(!closed)throw new KavError("字串未結束（缺少結尾引號）",startLine,startCol);
+      tokens.push({type:"STRING",value:s,line:startLine,col:startCol});
+      continue;
+    }
+    if(/[A-Za-z_]/.test(ch)){
+      let s="";
+      while(i<src.length&&/[A-Za-z0-9_]/.test(src[i]))s+=adv();
+      tokens.push({type:KEYWORDS.has(s)?"KEYWORD":"IDENT",value:s,line:startLine,col:startCol});
+      continue;
+    }
+    const two=src.slice(i,i+2);
+    if(["==","!=","<=",">=","&&","||","+=","-="].includes(two)){
+      adv();adv();
+      tokens.push({type:"OP",value:two,line:startLine,col:startCol});
+      continue;
+    }
+    if("+-*/%<>=!(){}[],;".includes(ch)){
+      adv();
+      tokens.push({type:"(){}[],;".includes(ch)?"PUNCT":"OP",value:ch,line:startLine,col:startCol});
+      continue;
+    }
+    throw new KavError("無法辨識的字元："+ch,startLine,startCol);
+  }
+  tokens.push({type:"EOF",value:"<EOF>",line,col});
+  return tokens;
+}
+
+/* ===== Parser（遞迴下降） ===== */
+function parse(tokens){
+  let pos=0;
+  const peek=()=>tokens[pos],prev=()=>tokens[pos-1];
+  const check=v=>peek().value===v;
+  const match=(...vs)=>{if(vs.includes(peek().value)){pos++;return true;}return false;};
+  function expect(v,what){
+    if(check(v)){pos++;return prev();}
+    const t=peek();
+    throw new KavError("預期 "+(what||v)+"，但遇到「"+t.value+"」",t.line,t.col);
+  }
+  function expectIdent(what){
+    const t=peek();
+    if(t.type!=="IDENT")throw new KavError("預期"+(what||"識別字")+"，但遇到「"+t.value+"」",t.line,t.col);
+    pos++;return t;
+  }
+  function program(){
+    const body=[];
+    while(peek().type!=="EOF")body.push(statement());
+    return {type:"Program",body,line:1};
+  }
+  function block(){
+    const open=expect("{");const body=[];
+    while(!check("}")){
+      if(peek().type==="EOF")throw new KavError("預期 } 結束區塊，但程式已結束",peek().line,peek().col);
+      body.push(statement());
+    }
+    expect("}");
+    return {type:"Block",body,line:open.line};
+  }
+  function statement(){
+    const t=peek();
+    if(match("let")){
+      const name=expectIdent("變數名稱");
+      expect("=","=（let 需要初始值）");
+      const init=expression();
+      expect(";",";（敘述結尾）");
+      return {type:"Let",name:name.value,init,line:t.line};
+    }
+    if(match("print")){
+      const value=expression();
+      expect(";",";（敘述結尾）");
+      return {type:"Print",value,line:t.line};
+    }
+    if(match("if")){
+      expect("(");const cond=expression();expect(")");
+      const thenBranch=block();
+      let elseBranch=null;
+      if(match("else"))elseBranch=check("if")?{type:"Block",body:[statement()],line:t.line}:block();
+      return {type:"If",cond,thenBranch,elseBranch,line:t.line};
+    }
+    if(match("while")){
+      expect("(");const cond=expression();expect(")");
+      const body=block();
+      return {type:"While",cond,body,line:t.line};
+    }
+    if(match("fn")){
+      const name=expectIdent("函式名稱");
+      expect("(");const params=[];
+      if(!check(")")){
+        do{params.push(expectIdent("參數名稱").value);}while(match(","));
+      }
+      expect(")");
+      const body=block();
+      return {type:"FnDecl",name:name.value,params,body,line:t.line};
+    }
+    if(match("return")){
+      const value=check(";")?null:expression();
+      expect(";",";（敘述結尾）");
+      return {type:"Return",value,line:t.line};
+    }
+    if(check("{"))return block();
+    const expr=expression();
+    if(match("=","+=","-=")){
+      const op=prev().value;
+      if(expr.type!=="Var"&&expr.type!=="Index")
+        throw new KavError("指派目標必須是變數或陣列元素",t.line,t.col);
+      let value=expression();
+      if(op!=="=")value={type:"Binary",op:op[0],left:expr,right:value,line:t.line};
+      expect(";",";（敘述結尾）");
+      return {type:"Assign",target:expr,value,line:t.line};
+    }
+    expect(";",";（敘述結尾）");
+    return {type:"ExprStmt",expr,line:t.line};
+  }
+  function expression(){return orExpr();}
+  function binaryLevel(next,ops){
+    let left=next();
+    while(ops.includes(peek().value)){
+      const op=peek();pos++;
+      const right=next();
+      const norm={and:"&&",or:"||"}[op.value]||op.value;
+      left={type:"Binary",op:norm,left,right,line:op.line};
+    }
+    return left;
+  }
+  const orExpr=()=>binaryLevel(andExpr,["||","or"]);
+  const andExpr=()=>binaryLevel(equality,["&&","and"]);
+  const equality=()=>binaryLevel(comparison,["==","!="]);
+  const comparison=()=>binaryLevel(term,["<","<=",">",">="]);
+  const term=()=>binaryLevel(factor,["+","-"]);
+  const factor=()=>binaryLevel(unary,["*","/","%"]);
+  function unary(){
+    if(match("!","not","-")){
+      const op=prev();
+      return {type:"Unary",op:op.value==="not"?"!":op.value,operand:unary(),line:op.line};
+    }
+    return postfix();
+  }
+  function postfix(){
+    let expr=primary();
+    for(;;){
+      if(match("(")){
+        const args=[];
+        if(!check(")")){do{args.push(expression());}while(match(","));}
+        expect(")");
+        expr={type:"Call",callee:expr,args,line:expr.line};
+      }else if(match("[")){
+        const index=expression();expect("]");
+        expr={type:"Index",object:expr,index,line:expr.line};
+      }else break;
+    }
+    return expr;
+  }
+  function primary(){
+    const t=peek();pos++;
+    if(t.type==="NUMBER")return {type:"Literal",value:t.value,line:t.line};
+    if(t.type==="STRING")return {type:"Literal",value:t.value,line:t.line};
+    if(t.value==="true")return {type:"Literal",value:true,line:t.line};
+    if(t.value==="false")return {type:"Literal",value:false,line:t.line};
+    if(t.type==="IDENT")return {type:"Var",name:t.value,line:t.line};
+    if(t.value==="("){const e=expression();expect(")");return e;}
+    if(t.value==="["){
+      const elements=[];
+      if(!check("]")){do{elements.push(expression());}while(match(","));}
+      expect("]");
+      return {type:"ArrayLit",elements,line:t.line};
+    }
+    throw new KavError("預期運算式，但遇到「"+t.value+"」",t.line,t.col);
+  }
+  return program();
+}
+</script>
+<script>
+"use strict";
+/* ===== 直譯器 ===== */
+class ReturnSignal{constructor(value){this.value=value;}}
+class Env{
+  constructor(parent){this.vars=new Map();this.parent=parent||null;}
+  define(name,value){this.vars.set(name,value);}
+  get(name,line){
+    if(this.vars.has(name))return this.vars.get(name);
+    if(this.parent)return this.parent.get(name,line);
+    throw new KavError("未定義的變數："+name,line,1);
+  }
+  set(name,value,line){
+    if(this.vars.has(name)){this.vars.set(name,value);return;}
+    if(this.parent){this.parent.set(name,value,line);return;}
+    throw new KavError("未定義的變數："+name+"（請先用 let 宣告）",line,1);
+  }
+}
+function formatValue(v){
+  if(v===null||v===undefined)return "null";
+  if(Array.isArray(v))return "["+v.map(formatValue).join(", ")+"]";
+  if(typeof v==="boolean")return v?"true":"false";
+  if(v&&v.__kavFn)return "<fn "+v.name+">";
+  return String(v);
+}
+const truthy=v=>!(v===false||v===null||v===undefined||v===0||v==="");
+
+function interpret(ast,output){
+  const steps={n:0,limit:500000};
+  const tick=line=>{if(++steps.n>steps.limit)throw new KavError("執行步數超過上限（可能為無窮迴圈）",line,1);};
+  const global=new Env();
+  const builtin=(name,fn)=>global.define(name,{__kavFn:true,name,builtin:fn});
+  builtin("len",args=>{
+    const v=args[0];
+    if(Array.isArray(v)||typeof v==="string")return v.length;
+    throw new KavError("len() 需要陣列或字串",1,1);
+  });
+  builtin("push",(args,line)=>{
+    if(!Array.isArray(args[0]))throw new KavError("push() 第一個參數需要陣列",line,1);
+    args[0].push(args[1]);return args[0].length;
+  });
+  builtin("abs",args=>Math.abs(args[0]));
+  builtin("floor",args=>Math.floor(args[0]));
+
+  function execBlock(block,env){
+    const scope=new Env(env);
+    for(const s of block.body)exec(s,scope);
+  }
+  function exec(node,env){
+    tick(node.line);
+    switch(node.type){
+      case "Program":for(const s of node.body)exec(s,env);return;
+      case "Block":execBlock(node,env);return;
+      case "Let":env.define(node.name,evalExpr(node.init,env));return;
+      case "Print":output.push(formatValue(evalExpr(node.value,env)));return;
+      case "ExprStmt":evalExpr(node.expr,env);return;
+      case "Assign":{
+        const v=evalExpr(node.value,env);
+        if(node.target.type==="Var")env.set(node.target.name,v,node.line);
+        else{
+          const obj=evalExpr(node.target.object,env),idx=evalExpr(node.target.index,env);
+          if(!Array.isArray(obj))throw new KavError("只有陣列元素可以指派",node.line,1);
+          if(idx<0||idx>=obj.length)throw new KavError("陣列索引超出範圍："+idx,node.line,1);
+          obj[idx]=v;
+        }
+        return;
+      }
+      case "If":
+        if(truthy(evalExpr(node.cond,env)))execBlock(node.thenBranch,env);
+        else if(node.elseBranch)execBlock(node.elseBranch,env);
+        return;
+      case "While":
+        while(truthy(evalExpr(node.cond,env))){tick(node.line);execBlock(node.body,env);}
+        return;
+      case "FnDecl":
+        env.define(node.name,{__kavFn:true,name:node.name,params:node.params,body:node.body,env});
+        return;
+      case "Return":
+        throw new ReturnSignal(node.value?evalExpr(node.value,env):null);
+      default:throw new KavError("未知敘述："+node.type,node.line,1);
+    }
+  }
+  let depth=0;
+  function evalExpr(node,env){
+    tick(node.line);
+    switch(node.type){
+      case "Literal":return node.value;
+      case "Var":return env.get(node.name,node.line);
+      case "ArrayLit":return node.elements.map(e=>evalExpr(e,env));
+      case "Index":{
+        const obj=evalExpr(node.object,env),idx=evalExpr(node.index,env);
+        if(!Array.isArray(obj)&&typeof obj!=="string")
+          throw new KavError("只有陣列或字串可以用 [ ] 取值",node.line,1);
+        if(idx<0||idx>=obj.length)throw new KavError("索引超出範圍："+idx,node.line,1);
+        return obj[idx];
+      }
+      case "Unary":{
+        const v=evalExpr(node.operand,env);
+        return node.op==="-"?-v:!truthy(v);
+      }
+      case "Binary":{
+        if(node.op==="&&")return truthy(evalExpr(node.left,env))&&truthy(evalExpr(node.right,env));
+        if(node.op==="||")return truthy(evalExpr(node.left,env))||truthy(evalExpr(node.right,env));
+        const l=evalExpr(node.left,env),r=evalExpr(node.right,env);
+        switch(node.op){
+          case "+":
+            if(typeof l==="string"||typeof r==="string")return formatValue(l)+formatValue(r);
+            return l+r;
+          case "-":return l-r;
+          case "*":return l*r;
+          case "/":
+            if(r===0)throw new KavError("除以零",node.line,1);
+            return l/r;
+          case "%":
+            if(r===0)throw new KavError("除以零（% 運算）",node.line,1);
+            return l%r;
+          case "==":return l===r;
+          case "!=":return l!==r;
+          case "<":return l<r;
+          case "<=":return l<=r;
+          case ">":return l>r;
+          case ">=":return l>=r;
+        }
+        throw new KavError("未知運算子："+node.op,node.line,1);
+      }
+      case "Call":{
+        const fn=evalExpr(node.callee,env);
+        const args=node.args.map(a=>evalExpr(a,env));
+        if(!fn||!fn.__kavFn)throw new KavError("嘗試呼叫不是函式的值",node.line,1);
+        if(fn.builtin)return fn.builtin(args,node.line);
+        if(args.length!==fn.params.length)
+          throw new KavError("函式 "+fn.name+" 需要 "+fn.params.length+" 個參數，收到 "+args.length+" 個",node.line,1);
+        if(++depth>500){depth--;throw new KavError("遞迴深度超過上限（500）",node.line,1);}
+        const scope=new Env(fn.env);
+        fn.params.forEach((p,i)=>scope.define(p,args[i]));
+        try{
+          for(const s of fn.body.body)exec(s,scope);
+        }catch(e){
+          depth--;
+          if(e instanceof ReturnSignal)return e.value;
+          throw e;
+        }
+        depth--;
+        return null;
+      }
+      default:throw new KavError("未知運算式："+node.type,node.line,1);
+    }
+  }
+  try{exec(ast,global);}
+  catch(e){
+    if(e instanceof ReturnSignal)throw new KavError("return 只能在函式內使用",1,1);
+    throw e;
+  }
+}
+
+/* ===== AST → JavaScript 產生 ===== */
+function genJS(node,indent){
+  indent=indent||0;const pad="  ".repeat(indent);
+  switch(node.type){
+    case "Program":return node.body.map(s=>genJS(s,indent)).join("\n");
+    case "Block":return node.body.map(s=>genJS(s,indent)).join("\n");
+    case "Let":return pad+"let "+node.name+" = "+genJS(node.init)+";";
+    case "Print":return pad+"console.log("+genJS(node.value)+");";
+    case "ExprStmt":return pad+genJS(node.expr)+";";
+    case "Assign":return pad+genJS(node.target)+" = "+genJS(node.value)+";";
+    case "If":{
+      let s=pad+"if ("+genJS(node.cond)+") {\n"+genJS(node.thenBranch,indent+1)+"\n"+pad+"}";
+      if(node.elseBranch)s+=" else {\n"+genJS(node.elseBranch,indent+1)+"\n"+pad+"}";
+      return s;
+    }
+    case "While":return pad+"while ("+genJS(node.cond)+") {\n"+genJS(node.body,indent+1)+"\n"+pad+"}";
+    case "FnDecl":return pad+"function "+node.name+"("+node.params.join(", ")+") {\n"+genJS(node.body,indent+1)+"\n"+pad+"}";
+    case "Return":return pad+"return"+(node.value?" "+genJS(node.value):"")+";";
+    case "Literal":return typeof node.value==="string"?JSON.stringify(node.value):String(node.value);
+    case "Var":return node.name;
+    case "ArrayLit":return "["+node.elements.map(e=>genJS(e)).join(", ")+"]";
+    case "Index":return genJS(node.object)+"["+genJS(node.index)+"]";
+    case "Unary":return "("+node.op+genJS(node.operand)+")";
+    case "Binary":return "("+genJS(node.left)+" "+node.op+" "+genJS(node.right)+")";
+    case "Call":{
+      if(node.callee.type==="Var"&&node.callee.name==="len")
+        return genJS(node.args[0])+".length";
+      if(node.callee.type==="Var"&&node.callee.name==="push")
+        return genJS(node.args[0])+".push("+genJS(node.args[1])+")";
+      return genJS(node.callee)+"("+node.args.map(a=>genJS(a)).join(", ")+")";
+    }
+    default:return "/* ? */";
+  }
+}
+
+/* ===== AST 樹狀顯示 ===== */
+function formatAST(node,prefix){
+  prefix=prefix||"";
+  let label=node.type;
+  if(node.name)label+=" "+node.name;
+  if(node.type==="Literal")label+=" "+JSON.stringify(node.value);
+  if(node.type==="Binary"||node.type==="Unary")label+=" "+node.op;
+  if(node.type==="FnDecl")label+="("+node.params.join(", ")+")";
+  const kids=[];
+  ["init","value","cond","expr","target","object","index","operand","left","right","callee"]
+    .forEach(k=>{if(node[k])kids.push([k,node[k]]);});
+  ["thenBranch","elseBranch","body"].forEach(k=>{
+    if(node[k]&&node[k].type==="Block")node[k].body.forEach(s=>kids.push([k,s]));
+    else if(Array.isArray(node[k]))node[k].forEach(s=>kids.push([k,s]));
+  });
+  if(node.elements)node.elements.forEach(e=>kids.push(["elem",e]));
+  if(node.args)node.args.forEach(a=>kids.push(["arg",a]));
+  let out=prefix+label+"\n";
+  kids.forEach(([k,child],i)=>{
+    const last=i===kids.length-1;
+    out+=formatAST(child,prefix+(last?"└─ ":"├─ ")+k+": ").replace("\n","\n");
+  });
+  return out;
+}
+
+function compile(src){
+  try{
+    const tokens=tokenize(src);
+    const ast=parse(tokens);
+    return {ok:true,tokens,ast,js:genJS(ast),error:null};
+  }catch(e){
+    return {ok:false,tokens:null,ast:null,js:null,
+      error:e instanceof KavError?e.format():String(e&&e.message||e),
+      errorObj:e instanceof KavError?{message:e.message,line:e.line,col:e.col}:null};
+  }
+}
+function run(src){
+  const c=compile(src);
+  if(!c.ok)return {ok:false,output:[],error:c.error,tokens:null,ast:null,js:null};
+  const output=[];
+  try{
+    interpret(c.ast,output);
+    return {ok:true,output,error:null,tokens:c.tokens,ast:c.ast,js:c.js};
+  }catch(e){
+    return {ok:false,output,
+      error:e instanceof KavError?e.format():String(e&&e.message||e),
+      tokens:c.tokens,ast:c.ast,js:c.js};
+  }
+}
+
+const EXAMPLES=[
+{name:"費氏數列（遞迴）",src:'// 遞迴費氏數列\nfn fib(n) {\n  if (n < 2) { return n; }\n  return fib(n - 1) + fib(n - 2);\n}\nlet i = 0;\nwhile (i < 10) {\n  print fib(i);\n  i += 1;\n}\nprint "fib(15) = " + fib(15);\n'},
+{name:"FizzBuzz",src:'let i = 1;\nwhile (i <= 15) {\n  if (i % 15 == 0) {\n    print "FizzBuzz";\n  } else if (i % 3 == 0) {\n    print "Fizz";\n  } else if (i % 5 == 0) {\n    print "Buzz";\n  } else {\n    print i;\n  }\n  i += 1;\n}\n'},
+{name:"質數篩（Sieve）",src:'// 埃拉托斯特尼篩法：30 以內質數\nlet n = 30;\nlet isPrime = [];\nlet i = 0;\nwhile (i <= n) {\n  push(isPrime, true);\n  i += 1;\n}\nisPrime[0] = false;\nisPrime[1] = false;\nlet p = 2;\nwhile (p * p <= n) {\n  if (isPrime[p]) {\n    let m = p * p;\n    while (m <= n) {\n      isPrime[m] = false;\n      m += p;\n    }\n  }\n  p += 1;\n}\nlet result = [];\ni = 2;\nwhile (i <= n) {\n  if (isPrime[i]) { push(result, i); }\n  i += 1;\n}\nprint result;\nprint "共 " + len(result) + " 個質數";\n'},
+{name:"階乘與閉包",src:'fn fact(n) {\n  if (n <= 1) { return 1; }\n  return n * fact(n - 1);\n}\nprint "5! = " + fact(5);\nprint "10! = " + fact(10);\n\n// 閉包：計數器\nfn makeCounter() {\n  let count = 0;\n  fn inc() {\n    count += 1;\n    return count;\n  }\n  return inc;\n}\nlet c = makeCounter();\nprint c();\nprint c();\nprint c();\n'}
+];
+</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");
+$("examples").innerHTML=EXAMPLES.map((e,i)=>`<button data-ex="${i}">${e.name}</button>`).join("");
+$("src").value=EXAMPLES[0].src;
+function showPipeline(res){
+  if(res.tokens){
+    $("tokens").innerHTML=res.tokens.map((t,i)=>{
+      const cls=t.type==="KEYWORD"?"tok-kw":t.type==="NUMBER"?"tok-num":t.type==="STRING"?"tok-str":t.type==="IDENT"?"tok-id":"";
+      return `<tr><td>${i}</td><td>${t.type}</td><td class="${cls}">${esc(JSON.stringify(t.value))}</td><td>${t.line}:${t.col}</td></tr>`;
+    }).join("");
+  }
+  if(res.ast)$("ast").textContent=formatAST(res.ast);
+  if(res.js)$("jsOut").textContent=res.js;
+}
+function doRun(){
+  const res=run($("src").value);
+  showPipeline(res);
+  $("output").textContent=res.output.length?res.output.join("\n"):"(無輸出)";
+  $("status").innerHTML=res.ok
+    ?'<p class="okmsg">✅ 執行成功。</p>'
+    :'<p class="err">❌ '+esc(res.error)+"</p>";
+  return res;
+}
+function doCompile(){
+  const res=compile($("src").value);
+  showPipeline(res);
+  $("status").innerHTML=res.ok
+    ?'<p class="okmsg">✅ 編譯成功：'+res.tokens.length+" 個 tokens（未執行）。</p>"
+    :'<p class="err">❌ '+esc(res.error)+"</p>";
+  return res;
+}
+$("btnRun").onclick=doRun;
+$("btnCompile").onclick=doCompile;
+$("examples").addEventListener("click",e=>{
+  const b=e.target.closest("[data-ex]");if(!b)return;
+  $("src").value=EXAMPLES[Number(b.dataset.ex)].src;doRun();
+});
+doRun();
+window.__app={tokenize,parse,compile,run,genJS,formatAST,formatValue,EXAMPLES,KavError};
+</script>
+</body>
+</html>
